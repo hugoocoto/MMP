@@ -470,6 +470,7 @@ struct MalState {
 		std::atomic<bool> fast_response{false};
 		std::atomic<MalAttachExecMode> attach_mode{MAL_ATTACH_SYNC};
 		std::atomic<int> stencil_epoch_steps{64};
+		std::atomic<int> stencil_check_steps{0}; // 0: epoch every stencil_epoch_steps steps; > 0: epoch after stencil_epoch_steps steps or epoch_ms, checked every N steps
 
 		std::atomic<int> stencil_resid_reduces{1};
 
@@ -498,12 +499,15 @@ struct MalState {
 		alignas(64) std::atomic<bool> finalize_requested{false};
 		alignas(64) std::atomic<long> iter_horizon{1};
 		alignas(64) std::atomic<bool> iterative_kernel{false};
+		alignas(64) std::atomic<bool> loop_entered{false}; // Set by the first mal_for(): iterative_kernel is final from then on
 
 		alignas(64) std::atomic<bool> step_request{false};
 		alignas(64) std::atomic<bool> step_done{false};
 		alignas(64) std::atomic<long long> step_counter{0};
 		alignas(64) std::atomic<bool> step_force_eval{false};
 		alignas(64) std::atomic<long long> eval_stride{0};
+		alignas(64) std::atomic<long long> last_epoch_step{0}; // step_counter at the last epoch (stencil_check_steps > 0)
+		alignas(64) std::atomic<int> last_step_kind{0}; // What the last synced mal_step() did: 0 check only, 1 epoch, 2 epoch + resize
 		void* step_buf{nullptr};
 		size_t step_elem{0};
 		long step_total_n{0};
@@ -645,6 +649,8 @@ struct MalState {
 		int resize_count{0};
 		int epoch_decision_count{0};
 		double wait_for_compute{0.0};
+		double step_wait[3]{}; // Main thread blocked in synced mal_step() steps, by last_step_kind
+		int step_wait_count[3]{};
 
 	} timing;
 

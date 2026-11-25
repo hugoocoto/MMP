@@ -372,6 +372,7 @@ void load_env_config() {
 	g.cfg.epoch_ms.store((int)mal_env_long("MAL_EPOCH_INTERVAL_MS", g.cfg.epoch_ms.load(), 1, INT_MAX));
 	g.cfg.stencil_resid_reduces.store((int)mal_env_long("MAL_STENCIL_RESID_REDUCES", g.cfg.stencil_resid_reduces.load(), 1, INT_MAX));
 	g.cfg.stencil_epoch_steps.store((int)mal_env_long("MAL_STENCIL_EPOCH_STEPS", g.cfg.stencil_epoch_steps.load(), 1, INT_MAX));
+	g.cfg.stencil_check_steps.store((int)mal_env_long("MAL_STENCIL_CHECK_STEPS", g.cfg.stencil_check_steps.load(), 0, INT_MAX));
 	g.cfg.epoch_change_mode.store((int)mal_env_long("MAL_EPOCH_CHANGE_MODE", g.cfg.epoch_change_mode.load(), MAL_EPOCH_CHANGE_RECALCULATE, MAL_EPOCH_CHANGE_USE_LAST_DECISION));
 	mal_set_resize_quorum(mal_env_double("MAL_RESIZE_QUORUM", g.cfg.resize_quorum.load(), 0.0, 1.0));
 
@@ -1000,6 +1001,18 @@ void mal_step(MalFor& f, void* full_buf, size_t elem_size, long total_n) {
 
 	const bool last_step = g.sync.iter_horizon.load(std::memory_order_acquire) <= 1;
 	const bool finalize_local = g.sync.finalize_requested.load(std::memory_order_acquire);
+
+	/* Check mode: every C steps all ranks sync, and universe rank 0 decides whether the epoch ends (after
+	 * stencil_epoch_steps steps or epoch_ms, see process_step_request()). Every rank calls mal_step() on the
+	 * same steps, so they all reach the same check steps. Not after eval_stride is latched (settled policy) */
+	const long long c = g.cfg.stencil_check_steps.load(std::memory_order_relaxed);
+	const bool check_mode = c > 0 && g.sync.eval_stride.load(std::memory_order_acquire) <= 0;
+
+	if (check_mode) {
+
+		k = c;
+	}
+
 	const bool eval_step = last_step || finalize_local || (step_no % (long long)k == 0);
 
 	if (!eval_step) {
@@ -1038,9 +1051,19 @@ void mal_step(MalFor& f, void* full_buf, size_t elem_size, long total_n) {
 		return;
 	}
 
-	g.sync.step_force_eval.store(true, std::memory_order_release);
+	// In check mode a check step is not an epoch by itself: rank 0 decides
+	const bool force = !check_mode || last_step || finalize_local;
+	g.sync.step_force_eval.store(force, std::memory_order_release);
+	const double t_sync = MAL_UNLIKELY(g.timing.enabled) ? MPI_Wtime() : 0.0;
 	mal_step_sync(f, full_buf, elem_size, total_n);
 	g.sync.step_force_eval.store(false, std::memory_order_release);
+
+	if (MAL_UNLIKELY(g.timing.enabled)) {
+
+		const int kind = std::clamp(g.sync.last_step_kind.load(std::memory_order_relaxed), 0, 2);
+		g.timing.step_wait[kind] += MPI_Wtime() - t_sync;
+		g.timing.step_wait_count[kind]++;
+	}
 }
 
 void mal_finalize() {
@@ -1292,6 +1315,13 @@ void mal_finalize() {
 		mal_trace_timer(saved_u_rank, "fin_acc_reduce", g.timing.finalize_acc_reduce);
 		mal_trace_timer(saved_u_rank, "fin_cleanup", g.timing.finalize_cleanup);
 		mal_trace_timer(saved_u_rank, "wait_for_compute", g.timing.wait_for_compute);
+		// mal_step(): main thread blocked in synced steps (halo exchange included), by what the step did
+		mal_trace_timer(saved_u_rank, "step_wait_check", g.timing.step_wait[0]);
+		mal_trace_timer(saved_u_rank, "step_wait_epoch", g.timing.step_wait[1]);
+		mal_trace_timer(saved_u_rank, "step_wait_resize", g.timing.step_wait[2]);
+		mal_trace_timer(saved_u_rank, "step_wait_check_count", g.timing.step_wait_count[0]);
+		mal_trace_timer(saved_u_rank, "step_wait_epoch_count", g.timing.step_wait_count[1]);
+		mal_trace_timer(saved_u_rank, "step_wait_resize_count", g.timing.step_wait_count[2]);
 		std::fflush(stdout);
 	}
 
@@ -1345,6 +1375,9 @@ void seal_loop_vecs(MalFor& prev) {
 MalFor mal_for(long total_iters, long* iter, long* limit) {
 
 	const double t_for_start = MPI_Wtime();
+
+	// mal_loop_horizon() comes before mal_for(), so iterative_kernel is final here: let the worker start epochs
+	g.sync.loop_entered.store(true, std::memory_order_release);
 
 	MalFor f;
 

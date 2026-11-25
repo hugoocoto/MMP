@@ -2379,7 +2379,11 @@ inline bool process_step_request(std::chrono::steady_clock::time_point& next_ste
 
 	} else if (g.comm.u_rank == 0) {
 
-		want_eval_local = (now >= next_step_decision) ? 1 : 0;
+		// Epoch after epoch_ms, or (check mode) after stencil_epoch_steps steps, whichever comes first
+		const bool check_mode = g.cfg.stencil_check_steps.load(std::memory_order_relaxed) > 0;
+		const long long steps = g.sync.step_counter.load(std::memory_order_acquire) - g.sync.last_epoch_step.load(std::memory_order_relaxed);
+		const bool steps_up = check_mode && steps >= (long long)g.cfg.stencil_epoch_steps.load(std::memory_order_relaxed);
+		want_eval_local = (now >= next_step_decision || steps_up) ? 1 : 0;
 	}
 
 	long long red_in[3] = {want_eval_local, finalize_local ? 1LL : 0LL, -last_step_local};
@@ -2412,6 +2416,7 @@ inline bool process_step_request(std::chrono::steady_clock::time_point& next_ste
 
 		committed = prepare_resize_if_needed();
 		worker_self_sample();
+		g.sync.last_epoch_step.store(g.sync.step_counter.load(std::memory_order_acquire), std::memory_order_relaxed);
 
 		if (g.comm.u_rank == 0) {
 
@@ -2453,6 +2458,7 @@ inline bool process_step_request(std::chrono::steady_clock::time_point& next_ste
 	(void)needs_initial_rampup;
 	(void)committed;
 
+	g.sync.last_step_kind.store(committed ? 2 : (do_eval ? 1 : 0), std::memory_order_relaxed);
 	g.sync.step_buf = nullptr;
 	g.sync.step_request.store(false, std::memory_order_release);
 	g.sync.step_done.store(true, std::memory_order_release);
@@ -2646,6 +2652,14 @@ void progress_thread() {
 
 		if (!finalize_now && now < next_resize_check) {
 
+			continue;
+		}
+
+		// No timer epoch before this rank's first mal_for(): iterative_kernel may not be set yet, so ranks could
+		// split between timer epochs and step epochs, mismatch their collectives and deadlock
+		if (!finalize_now && !g.sync.loop_entered.load(std::memory_order_acquire)) {
+
+			next_resize_check = now + std::chrono::milliseconds(1);
 			continue;
 		}
 

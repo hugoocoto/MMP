@@ -64,6 +64,8 @@
         MAL_EPOCH_INTERVAL_MS=1000      Initial time between resize evaluations (see ResizeDecision.next_epoch_ms)
         MAL_FAST_RESPONSE=0             No cooldown epochs after a resize or rebalance
         MAL_STENCIL_EPOCH_STEPS=64      mal_step(): evaluate resize every N steps
+        MAL_STENCIL_CHECK_STEPS=0       mal_step(): if > 0, epoch after MAL_STENCIL_EPOCH_STEPS steps or the epoch
+                                        interval, whichever first, checked every N steps (one universe allreduce)
         MAL_STENCIL_RESID_REDUCES=1     mal_step(): residual allreduces run on non-evaluation steps
         MAL_EPOCH_CHANGE_MODE=1         Parsed, currently unused
         MAL_AFFINITY=1                  Pin main thread to a P-core and worker thread to an E-core
