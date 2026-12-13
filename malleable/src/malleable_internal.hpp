@@ -454,7 +454,7 @@ struct MalState {
 	struct Config {
 
 		MalResizePolicy resize_policy{MAL_RESIZE_POLICY_AUTO};
-		DecideResizeFunc decide_resize_func{nullptr};
+		std::atomic<DecideResizeFunc> decide_resize_func{nullptr};
 		void* decide_resize_plugin_handle{nullptr};
 		ResizeStateSaveFunc decide_resize_state_save{nullptr};
 		ResizeStateLoadFunc decide_resize_state_load{nullptr};

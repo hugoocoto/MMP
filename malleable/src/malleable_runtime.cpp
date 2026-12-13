@@ -411,7 +411,7 @@ inline bool resize_pending_cleared_or_stop() {
 
 void mal_init(MalResizePolicy policy) {
 
-	if (policy == MAL_RESIZE_POLICY_CUSTOM && g.cfg.decide_resize_func == nullptr) {
+	if (policy == MAL_RESIZE_POLICY_CUSTOM && g.cfg.decide_resize_func.load(std::memory_order_acquire) == nullptr) {
 
 		policy = MAL_RESIZE_POLICY_AUTO;
 	}
@@ -489,7 +489,7 @@ void mal_init(MalResizePolicy policy) {
 		MAL_TRACE_META("universe_size", g.comm.u_size);
 	}
 
-	if (g.cfg.resize_policy != MAL_RESIZE_POLICY_CUSTOM && g.cfg.decide_resize_func == nullptr) {
+	if (g.cfg.resize_policy != MAL_RESIZE_POLICY_CUSTOM && g.cfg.decide_resize_func.load(std::memory_order_acquire) == nullptr) {
 
 		switch (g.cfg.resize_policy) {
 

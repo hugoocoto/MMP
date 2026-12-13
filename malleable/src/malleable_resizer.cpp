@@ -21,7 +21,7 @@ void* mal_get_shared_mem() {
 
 void mal_set_decide_resize_func(DecideResizeFunc func) {
 
-	g.cfg.decide_resize_func = func;
+	g.cfg.decide_resize_func.store(func, std::memory_order_release);
 }
 
 static void* plugin_symbol_or_abort(void* handle, const char* name) {
@@ -1981,7 +1981,8 @@ ResizeDecision run_local_resize_decision(const EpochMetrics& m, bool in_resize_c
 		return decision;
 	}
 
-	decision = g.cfg.decide_resize_func(m);
+	const auto decide = g.cfg.decide_resize_func.load(std::memory_order_acquire);
+	decision = decide(m);
 
 	if (decision.vote != MAL_VOTE_KEEP && decision.vote != MAL_VOTE_RESIZE && decision.vote != MAL_VOTE_ABSTAIN) {
 

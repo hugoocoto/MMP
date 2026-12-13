@@ -458,7 +458,9 @@ MAL_API void mal_set_resize_min_horizon_epochs(int epochs); // Set remaining-tim
 
 // Resize decision functions
 // NOTE: Call them before mal_init()
-MAL_API void mal_set_decide_resize_func(DecideResizeFunc func); // Set resize decision function
+// Set a non-null resize decision callback on this rank. May be called from the
+// main thread at runtime. An in-flight decision may finish using the previous callback.
+MAL_API void mal_set_decide_resize_func(DecideResizeFunc func);
 MAL_API void mal_set_decide_resize_plugin(const char* path, const char* func_name); // Set resize decision function from a shared library (extern "C" symbol), abort on failure
 MAL_API void mal_set_decide_resize_state_funcs(ResizeStateSaveFunc save, ResizeStateLoadFunc load); // Set decision state callbacks, sync state from active rank 0 after every resize
 MAL_API void mal_set_decide_resize_state_plugin(const char* save_func_name, const char* load_func_name); // Set decision state callbacks from the loaded decision plugin, abort on failure
