@@ -1567,6 +1567,16 @@ MalForND mal_for_nd_begin(long* const* vars, const long* starts, const long* lim
 				*out.iter_vars[d] = out.starts[d] + out.decoded_idx[d];
 			}
 		}
+
+	} else if (out.done && out.iter_vars.size() == ndims) {
+
+		for (size_t d = 0; d < ndims; d++) {
+
+			if (out.iter_vars[d]) {
+
+				*out.iter_vars[d] = out.limits[d];
+			}
+		}
 	}
 
 	return out;
